@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body{font-family:Arial;background:#2f5d3a;margin:0;padding:20px;color:white;}
+
+.title{text-align:center;font-size:30px;margin-top:0;margin-bottom:10px;}
+
+.container{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;}
+
+.column{
+background:rgba(255,255,255,0.08);
+padding:15px;
+border-radius:12px;
+flex:1;
+min-width:260px;
+max-width:350px;
+}
+
+textarea,input,select{
+width:100%;
+margin-top:10px;
+padding:10px;
+border-radius:8px;
+border:none;
+font-size:16px;
+}
+
+.mainBtn{
+width:100%;
+margin-top:12px;
+padding:12px;
+border-radius:10px;
+border:none;
+background:#3a86ff;
+color:white;
+font-size:18px;
+cursor:pointer;
+}
+
+.imgBtn{
+width:100%;
+padding:12px;
+border-radius:10px;
+border:none;
+background:#f4d35e;
+color:black;
+cursor:pointer;
+}
+
+#preview{
+width:100%;
+margin-top:10px;
+border-radius:10px;
+display:none;
+border:3px solid white;
+}
+
+#fileInput{display:none;}
+</style>
+</head>
+
+<body>
+
+<h2 class="title">Matching Game - Teacher</h2>
+
+<div class="container">
+
+<div class="column">
+<h3>Image</h3>
+<button class="imgBtn" onclick="fileInput.click()">Choose Image</button>
+<input type="file" id="fileInput" accept="image/*" onchange="previewImage()">
+<img id="preview">
+</div>
+
+<div class="column">
+<h3>Sentences</h3>
+<textarea id="teacherText" rows="10" style="height:160px;" placeholder="One sentence per line..."></textarea>
+
+<label style="display:block;margin-top:10px;">Target Sentences (1–7)</label>
+<input id="targetInput" type="number" min="1" max="7" value="5">
+
+<h3>Teacher Notes (Optional)</h3>
+<textarea id="teacherNotes" rows="5" placeholder="Example: Use 過去形
+Example: Riko's => Riko is"></textarea>
+
+<button class="mainBtn" onclick="openLesson()">Send Lesson</button>
+
+<div id="statusMessage"></div>
+
+<button class="mainBtn" onclick="showAnswers()">Show Answers</button>
+</div>
+
+<div class="column">
+<h3>Save / Load</h3>
+
+<input id="lessonName" placeholder="Lesson name...">
+<button class="mainBtn" onclick="saveLesson()">Save</button>
+
+<select id="lessonList"></select>
+<button class="mainBtn" onclick="loadLesson()">Load</button>
+
+<button class="mainBtn" onclick="deleteAllLessons()" style="background:#e75480;">
+Delete All
+</button>
+</div>
+
+</div>
+
+<script>
+
+let imageData="";
+let studentWindow=null;
+let lessonsCache=[];
+
+const fileInput=document.getElementById("fileInput");
+const preview=document.getElementById("preview");
+const teacherText=document.getElementById("teacherText");
+const teacherNotes=document.getElementById("teacherNotes");
+const lessonName=document.getElementById("lessonName");
+const lessonList=document.getElementById("lessonList");
+const targetInput=document.getElementById("targetInput");
+
+function previewImage(){
+const file=fileInput.files[0];
+if(!file)return;
+const reader=new FileReader();
+reader.onload=e=>{
+imageData=e.target.result;
+preview.src=imageData;
+preview.style.display="block";
+};
+reader.readAsDataURL(file);
+}
+
+function openLesson(){
+const text=teacherText.value;
+
+if(!imageData)return alert("Choose an image.");
+if(!text.trim())return alert("Enter sentences.");
+
+const sentences=text.split("\n").map(s=>s.trim()).filter(Boolean);
+
+const lessonData={
+imageData,
+sentences,
+notes:teacherNotes.value,
+target:Math.min(7,Math.max(1,parseInt(targetInput.value)||5))
+};
+
+// ⭐ SHOW MESSAGE FIRST
+alert("Lesson sent!");
+
+if(!studentWindow||studentWindow.closed){
+studentWindow=window.open("display.html","_blank");
+setTimeout(()=>studentWindow.postMessage(lessonData,"*"),500);
+}else{
+studentWindow.postMessage(lessonData,"*");
+}
+}
+
+function showAnswers(){
+if(studentWindow&&!studentWindow.closed){
+studentWindow.postMessage({type:"showAnswers"},"*");
+}
+}
+
+function saveLesson(){
+const name=lessonName.value.trim();
+if(!name)return alert("Enter a lesson name.");
+if(!imageData||!teacherText.value.trim())return alert("Add image and sentences.");
+
+const data=[name,teacherText.value,imageData,teacherNotes.value];
+lessonsCache.push(data);
+
+const opt=document.createElement("option");
+opt.value=lessonsCache.length-1;
+opt.textContent=name;
+lessonList.appendChild(opt);
+lessonList.value=opt.value;
+
+alert("Lesson saved!");
+}
+
+function loadLesson(){
+const row=lessonsCache[lessonList.value];
+if(!row)return;
+
+const [name,sentences,image,notes]=row;
+
+imageData=image;
+preview.src=image;
+preview.style.display="block";
+
+teacherText.value=sentences;
+teacherNotes.value=notes||"";
+}
+
+function deleteAllLessons(){
+if(!confirm("Delete ALL lessons?"))return;
+
+lessonsCache=[];
+lessonList.innerHTML="";
+teacherText.value="";
+teacherNotes.value="";
+preview.style.display="none";
+}
+
+</script>
+
+</body>
+</html>

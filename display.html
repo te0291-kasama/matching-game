@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body{font-family:Arial;background:#2f5d3a;color:white;text-align:center;padding:20px;}
+.topRow{display:flex;justify-content:center;align-items:flex-start;gap:20px;}
+img{max-height:300px;border-radius:12px;border:3px solid white;}
+#notesBox{background:rgba(255,255,255,0.1);padding:10px;border-radius:10px;text-align:left;max-width:500px;margin:20px auto;}
+textarea{width:90%;max-width:500px;font-size:20px;padding:12px;border-radius:10px;border:none;margin-top:20px;}
+.message{margin-top:15px;font-size:22px;height:40px;}
+.message.success{font-size:32px;color:#ffd700;}
+#sentenceList{font-size:30px;text-align:left;}
+
+#counter{
+font-size:36px;
+font-weight:bold;
+margin-bottom:10px;
+color:#ffd700;
+}
+
+#answerOverlay{
+display:none;
+position:fixed;
+top:0;left:0;
+width:100%;height:100%;
+background:rgba(0,0,0,0.9);
+color:white;
+z-index:9999;
+padding:30px;
+}
+
+#answerList{font-size:36px;}
+</style>
+</head>
+
+<body>
+
+<h2>Match the teacher's sentences</h2>
+
+<div id="counter"></div>
+
+<div class="topRow">
+<img id="image">
+<div id="sentenceList"></div>
+</div>
+
+<textarea id="input" placeholder="文を入力してください"></textarea>
+
+<div id="notesBox">
+<strong>Notes</strong>
+<div id="notesText"></div>
+</div>
+
+<div class="message" id="message"></div>
+
+<div id="answerOverlay">
+<h2>Answers</h2>
+<div id="answerList"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+<script>
+
+let sentences=[],completed=[],extraEquivalences=[];
+let TARGET_SCORE=5;
+
+const equivalences=[
+["they are","they're"],["we are","we're"],["you are","you're"],
+["he is","he's"],["she is","she's"],["it is","it's"]
+];
+
+function normalize(t){
+let r=t.toLowerCase();
+[...extraEquivalences,...equivalences].forEach(([a,b])=>{
+r=r.replace(new RegExp("\\b"+b+"\\b","gi"),a);
+});
+return r;
+}
+
+function findEquivalenceNote(student,teacher){
+const sNorm=normalize(student);
+const tNorm=normalize(teacher);
+if(sNorm!==tNorm)return "";
+
+for(let[a,b]of[...extraEquivalences,...equivalences]){
+const aRegex=new RegExp("\\b"+a+"\\b","i");
+const bRegex=new RegExp("\\b"+b+"\\b","i");
+
+if(aRegex.test(teacher)||bRegex.test(teacher)){
+const match=teacher.match(aRegex)||teacher.match(bRegex);
+if(!match)continue;
+const base=match[0];
+
+if(aRegex.test(base.toLowerCase())){
+return` (${base} = ${capitalizeWord(b,base)})`;
+}else{
+return` (${capitalizeWord(b,base)} = ${base})`;
+}
+}
+}
+return "";
+}
+
+function capitalizeWord(word,model){
+if(model&&model[0]===model[0].toUpperCase()){
+return word.charAt(0).toUpperCase()+word.slice(1);
+}
+return word;
+}
+
+window.addEventListener("message",(e)=>{
+const d=e.data;
+
+if(d.type==="showAnswers"){
+const overlay=document.getElementById("answerOverlay");
+const list=document.getElementById("answerList");
+list.innerHTML=sentences.concat(completed).map(s=>"✔ "+s).join("<br>");
+overlay.style.display="block";
+return;
+}
+
+if(!d||!d.sentences)return;
+
+TARGET_SCORE = d.target || d.sentences.length;
+
+sentences=[...d.sentences];
+completed=[];
+
+document.getElementById("image").src=d.imageData;
+
+const notes=(d.notes||"").trim();
+extraEquivalences=[];
+const visible=[];
+
+notes.split("\n").forEach(line=>{
+const m=line.trim().match(/^(.+?)\s*=>\s*(.+)$/);
+if(m){
+extraEquivalences.push([m[2].toLowerCase(),m[1].toLowerCase()]);
+extraEquivalences.push([m[1].toLowerCase(),m[2].toLowerCase()]);
+}else{
+visible.push(line);
+}
+});
+
+document.getElementById("notesText").innerText=visible.join("\n");
+document.getElementById("notesBox").style.display=notes?"block":"none";
+
+document.getElementById("input").value="";
+document.getElementById("message").textContent="";
+
+updateUI();
+});
+
+function updateUI(){
+document.getElementById("counter").textContent=completed.length+" / "+TARGET_SCORE;
+document.getElementById("sentenceList").innerHTML=completed.map(s=>"✔ "+s).join("<br>");
+}
+
+function checkAnswer(student,teacher){
+const s=student.trim();
+const t=teacher.trim();
+
+const sw=s.split(" "),tw=t.split(" ");
+
+if(sw[0]&&sw[0][0]!==sw[0][0].toUpperCase()){
+return"文の最初は大文字にしましょう";
+}
+
+for(let i=0;i<tw.length;i++){
+const tWord=tw[i].replace(/[.,!?]/g,"");
+const sWord=(sw[i]||"").replace(/[.,!?]/g,"");
+if(tWord&&tWord[0]===tWord[0].toUpperCase()){
+if(sWord&&sWord[0]!==sWord[0].toUpperCase()){
+return tWord+"の大文字・小文字が違います";
+}
+}
+}
+
+const et=t.slice(-1),es=s.slice(-1);
+
+if([".","!","?"].includes(et)){
+if(![".","!","?"].includes(es))return"文の最後にピリオド・？・！をつけましょう";
+if(es!==et)return"文の最後の記号をもう一度考えてみましょう";
+}
+
+if(s===t)return{type:"correct"};
+
+if(normalize(s)===normalize(t)){
+return{type:"equivalent",note:findEquivalenceNote(s,t)};
+}
+
+return"もう一度やってみましょう";
+}
+
+document.getElementById("input").addEventListener("keydown",function(e){
+if(e.key==="Enter"){
+e.preventDefault();
+
+const student=this.value;
+let feedback="もう一度やってみましょう";
+
+for(let i=0;i<sentences.length;i++){
+const r=checkAnswer(student,sentences[i]);
+
+if(typeof r==="object"){
+const correct=sentences.splice(i,1)[0];
+completed.push(r.note?correct+r.note:correct);
+this.value="";
+updateUI();
+
+const msg=document.getElementById("message");
+msg.textContent="Good!";
+msg.classList.add("success");
+setTimeout(()=>{
+msg.textContent="";
+msg.classList.remove("success");
+},1000);
+
+if(completed.length===TARGET_SCORE && window.confetti){
+setTimeout(()=>{
+const end = Date.now() + 2200;
+
+(function frame(){
+
+confetti({particleCount:12,angle:75,spread:70,origin:{x:0,y:0}});
+confetti({particleCount:12,angle:105,spread:70,origin:{x:1,y:0}});
+confetti({particleCount:10,angle:285,spread:60,origin:{x:0,y:1}});
+confetti({particleCount:10,angle:255,spread:60,origin:{x:1,y:1}});
+confetti({particleCount:8,spread:90,origin:{x:0.5,y:0.4}});
+
+if(Date.now()<end){
+requestAnimationFrame(frame);
+}
+
+})();
+},50);
+}
+
+return;
+}
+
+if(typeof r==="string"&&r!=="もう一度やってみましょう"){
+feedback=r;
+}
+}
+
+document.getElementById("message").textContent=feedback;
+}
+});
+
+document.getElementById("input").addEventListener("input",function(){
+document.getElementById("message").textContent="";
+});
+
+document.getElementById("answerOverlay").addEventListener("click",()=>{
+document.getElementById("answerOverlay").style.display="none";
+});
+
+</script>
+
+</body>
+</html>
